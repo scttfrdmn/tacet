@@ -16,5 +16,6 @@
     <PackageReference Include="AWSSDK.S3" Version="3.7.*" />
     <PackageReference Include="AWSSDK.ECS" Version="3.7.*" />
     <PackageReference Include="AWSSDK.EC2" Version="3.7.*" />
+    <PackageReference Include="AWSSDK.ServiceQuotas" Version="3.7.*" />
   </ItemGroup>
 </Project>

@@ -204,6 +204,8 @@ public sealed class S3IntegrationTest : IAsyncLifetime
             CostActual: 0.0,
             CostEstimatePerHour: 0.25,
             CreatedAt: DateTime.UtcNow.ToString("O"),
+            UpdatedAt: DateTime.UtcNow.ToString("O"),
+            ElapsedSeconds: 0.0,
             ChunkCount: 4,
             TaskCount: 100,
             WorkersRequested: 4,

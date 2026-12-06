@@ -70,41 +70,86 @@ public sealed class TacetCostLimitException : TacetException
 }
 
 /// <summary>
-/// AWS quota prevents launching the requested number of workers.
+/// The Fargate vCPU quota fits none of the requested workers. Nothing was uploaded or
+/// launched. When the quota fits some of them, tacet prints a warning and runs with
+/// fewer workers instead of throwing.
 /// </summary>
 public sealed class TacetQuotaException : TacetException
 {
-    /// <summary>The number of workers originally requested.</summary>
+    /// <summary>The number of workers requested.</summary>
     public int RequestedWorkers { get; }
 
-    /// <summary>The actual number of workers launched after quota enforcement.</summary>
+    /// <summary>The number of workers the quota allows (0 when this is thrown).</summary>
     public int ActualWorkers { get; }
 
+    /// <summary>The quota that limits the workers, e.g. "Fargate On-Demand vCPU resource count (L-3032A538)".</summary>
+    public string QuotaName { get; }
+
+    /// <summary>The quota's value, in vCPUs.</summary>
+    public double QuotaValue { get; }
+
     /// <summary>Creates a new <see cref="TacetQuotaException"/>.</summary>
-    public TacetQuotaException(int requested, int actual)
-        : base($"tacet: quota limited to {actual} workers (requested {requested})")
+    public TacetQuotaException(int requested, int actual, string quotaName, double quotaValue)
+        : base(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"tacet: quota limited to {actual} workers (requested {requested}); quota \"{quotaName}\" = {quotaValue:F0} vCPUs"))
     {
         RequestedWorkers = requested;
         ActualWorkers = actual;
+        QuotaName = quotaName;
+        QuotaValue = quotaValue;
     }
 }
 
 /// <summary>
-/// Thrown when a context cancellation or timeout occurs while waiting for workers.
-/// The session remains in S3 and can be inspected later.
+/// <see cref="MapOptions.Timeout"/> expired before every task finished. tacet stopped
+/// the session's unfinished ECS tasks and marked the manifest <c>failed</c>; the session's
+/// S3 files are kept for inspection. Cancelling the caller's token raises
+/// <see cref="OperationCanceledException"/> instead.
 /// </summary>
 public sealed class TacetTimeoutException : TacetException
 {
     /// <summary>The session ID that timed out.</summary>
     public string SessionId { get; }
 
+    /// <summary>The timeout that expired, in whole seconds (rounded up).</summary>
+    public int TimeoutSeconds { get; }
+
+    /// <summary>The session's status when the timeout expired.</summary>
+    public TacetSessionStatus Status { get; }
+
     /// <summary>Creates a new <see cref="TacetTimeoutException"/>.</summary>
-    public TacetTimeoutException(string sessionId)
-        : base($"tacet: session {sessionId} timed out")
+    public TacetTimeoutException(string sessionId, int timeoutSeconds, TacetSessionStatus status)
+        : base($"tacet: session {sessionId} timed out after {timeoutSeconds}s ({status.TasksComplete}/{status.TasksTotal} tasks complete)")
     {
         SessionId = sessionId;
+        TimeoutSeconds = timeoutSeconds;
+        Status = status;
     }
 }
+
+/// <summary>
+/// A burst session's progress, with the fields of the burst-core contract's
+/// <c>SessionStatus</c>.
+/// </summary>
+/// <param name="SessionId">The session ID.</param>
+/// <param name="Status">"initializing", "running", "complete", "failed" or "partial".</param>
+/// <param name="TasksTotal">Number of tasks (chunks).</param>
+/// <param name="TasksComplete">Tasks whose status is "done".</param>
+/// <param name="TasksFailed">Tasks whose status is "failed" or "partial".</param>
+/// <param name="WorkersActive">Launched workers that haven't finished.</param>
+/// <param name="ElapsedSeconds">Seconds since the session started.</param>
+/// <param name="CostActual">Actual cost in USD; 0 until the session completes.</param>
+/// <param name="CostEstimate">Estimated cost in USD per hour.</param>
+public sealed record TacetSessionStatus(
+    string SessionId,
+    string Status,
+    int TasksTotal,
+    int TasksComplete,
+    int TasksFailed,
+    int WorkersActive,
+    double ElapsedSeconds,
+    double CostActual,
+    double CostEstimate);
 
 /// <summary>Result of a single item from <c>Burst.MapTolerant</c> or <c>Burst.MapTolerantAsync</c>.</summary>
 /// <typeparam name="U">The result type on success.</typeparam>

@@ -63,4 +63,12 @@ public sealed class MapOptions
     /// or <c>"arm64"</c> (Graviton, ~20% cheaper).
     /// </summary>
     public string? Arch { get; set; }
+
+    /// <summary>
+    /// How long the whole call may take, from reading the config to collecting the last
+    /// result. When it expires, tacet stops the session's unfinished ECS tasks and throws
+    /// <see cref="TacetTimeoutException"/>. Null (the default) means no timeout; a worker
+    /// whose ECS task stops without reporting is still detected and fails its items.
+    /// </summary>
+    public TimeSpan? Timeout { get; set; }
 }
