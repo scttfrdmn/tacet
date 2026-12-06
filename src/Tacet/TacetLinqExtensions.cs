@@ -6,19 +6,43 @@ namespace Tacet;
 public static class TacetLinqExtensions
 {
     /// <summary>
-    /// Distributes the source sequence across ECS workers using the burst protocol.
-    /// Equivalent to calling <see cref="Tacet.Map{T,U}"/> with the sequence as items.
+    /// Runs the function registered as <paramref name="functionName"/> over the source
+    /// sequence on ECS workers, blocking until done.
+    /// Equivalent to <see cref="Burst.Map{T,U}(IEnumerable{T}, string, MapOptions?)"/>.
     ///
     /// <para>Usage:</para>
     /// <code>
-    /// Tacet.Register("double", (int x) => x * 2);
-    /// var results = myList.SelectBurst((int x) => x * 2);
+    /// Burst.Register("double", (int x) => x * 2);
+    /// List&lt;int&gt; results = myList.SelectBurst&lt;int, int&gt;("double");
     /// </code>
     /// </summary>
     /// <typeparam name="T">Input element type. Must be JSON-serializable.</typeparam>
     /// <typeparam name="U">Output element type. Must be JSON-serializable.</typeparam>
     /// <param name="source">The source collection.</param>
-    /// <param name="fn">The transformation function; must have been registered with <see cref="Tacet.Register{T,U}"/>.</param>
+    /// <param name="functionName">The name used in <see cref="Burst.Register{T,U}"/>.</param>
+    /// <param name="opts">Optional burst options.</param>
+    /// <returns>Results in the same order as <paramref name="source"/>.</returns>
+    public static List<U> SelectBurst<T, U>(
+        this IEnumerable<T> source,
+        string functionName,
+        MapOptions? opts = null)
+        where T : notnull where U : notnull
+        => Burst.Map<T, U>(source, functionName, opts);
+
+    /// <summary>
+    /// Like <see cref="SelectBurst{T,U}(IEnumerable{T}, string, MapOptions?)"/>, but finds
+    /// the registered name from <paramref name="fn"/>, the function you passed to
+    /// <see cref="Burst.Register{T,U}"/>.
+    ///
+    /// <para>Usage:</para>
+    /// <code>
+    /// static int Double(int x) => x * 2;
+    /// Burst.Register&lt;int, int&gt;("double", Double);
+    /// List&lt;int&gt; results = myList.SelectBurst(Double);
+    /// </code>
+    /// </summary>
+    /// <param name="source">The source collection.</param>
+    /// <param name="fn">The registered function (same delegate or method group).</param>
     /// <param name="opts">Optional burst options.</param>
     /// <returns>Results in the same order as <paramref name="source"/>.</returns>
     public static List<U> SelectBurst<T, U>(
@@ -26,48 +50,66 @@ public static class TacetLinqExtensions
         Func<T, U> fn,
         MapOptions? opts = null)
         where T : notnull where U : notnull
-        => Tacet.Map(source, fn, opts);
+        => Burst.Map(source, fn, opts);
 
     /// <summary>
-    /// Distributes the source sequence across ECS workers asynchronously.
-    /// Equivalent to calling <see cref="Tacet.MapAsync{T,U}"/> with the sequence as items.
+    /// Runs the function registered as <paramref name="functionName"/> over the source
+    /// sequence on ECS workers.
+    /// Equivalent to <see cref="Burst.MapAsync{T,U}(IEnumerable{T}, string, MapOptions?, CancellationToken)"/>.
     ///
     /// <para>Usage:</para>
     /// <code>
-    /// Tacet.Register("process", (MyItem x) => Process(x));
-    /// var results = await myList.SelectBurstAsync((MyItem x) => Task.FromResult(Process(x)));
+    /// Burst.Register("process", (MyItem x) => Process(x));
+    /// var results = await myList.SelectBurstAsync&lt;MyItem, MyResult&gt;("process");
     /// </code>
     /// </summary>
     /// <typeparam name="T">Input element type. Must be JSON-serializable.</typeparam>
     /// <typeparam name="U">Output element type. Must be JSON-serializable.</typeparam>
     /// <param name="source">The source collection.</param>
-    /// <param name="fn">The async transformation function; must have been registered with <see cref="Tacet.Register{T,U}"/>.</param>
+    /// <param name="functionName">The name used in <see cref="Burst.Register{T,U}"/>.</param>
     /// <param name="opts">Optional burst options.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>Results in the same order as <paramref name="source"/>.</returns>
     public static Task<List<U>> SelectBurstAsync<T, U>(
         this IEnumerable<T> source,
-        Func<T, Task<U>> fn,
+        string functionName,
         MapOptions? opts = null,
         CancellationToken ct = default)
         where T : notnull where U : notnull
-        => Tacet.MapAsync(source, fn, opts, ct);
+        => Burst.MapAsync<T, U>(source, functionName, opts, ct);
+
+    /// <summary>
+    /// Like <see cref="SelectBurstAsync{T,U}(IEnumerable{T}, string, MapOptions?, CancellationToken)"/>,
+    /// but finds the registered name from <paramref name="fn"/>, the function you passed to
+    /// <see cref="Burst.Register{T,U}"/>.
+    /// </summary>
+    /// <param name="source">The source collection.</param>
+    /// <param name="fn">The registered function (same delegate or method group).</param>
+    /// <param name="opts">Optional burst options.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Results in the same order as <paramref name="source"/>.</returns>
+    public static Task<List<U>> SelectBurstAsync<T, U>(
+        this IEnumerable<T> source,
+        Func<T, U> fn,
+        MapOptions? opts = null,
+        CancellationToken ct = default)
+        where T : notnull where U : notnull
+        => Burst.MapAsync(source, fn, opts, ct);
 
     /// <summary>
     /// Wraps a source sequence for cloud bursting. Returns an <see cref="AsyncBurstQuery{T}"/>
-    /// that supports LINQ-style chaining before launching the burst job.
+    /// that holds the items and options until <c>Select</c> launches the job.
     ///
     /// <para>Usage:</para>
     /// <code>
-    /// var results = await myList
+    /// List&lt;int&gt; results = await myList
     ///     .AsParallelBurst()
     ///     .WithOptions(new MapOptions { Workers = 16 })
-    ///     .Select((int x) => x * 2)
-    ///     .ToListAsync();
+    ///     .Select&lt;int&gt;("double");
     /// </code>
     /// </summary>
     /// <typeparam name="T">Element type. Must be JSON-serializable.</typeparam>
-    /// <param name="source">The source collection.</param>
+    /// <param name="source">The source collection. Copied into a list immediately.</param>
     /// <param name="opts">Optional burst options.</param>
     /// <returns>An <see cref="AsyncBurstQuery{T}"/> that can be further configured.</returns>
     public static AsyncBurstQuery<T> AsParallelBurst<T>(
@@ -100,24 +142,45 @@ public sealed class AsyncBurstQuery<T> where T : notnull
     }
 
     /// <summary>
-    /// Applies <paramref name="fn"/> to each element on ECS workers and returns
-    /// an awaitable task of the result list.
+    /// Runs the function registered as <paramref name="functionName"/> on each element
+    /// on ECS workers and returns an awaitable task of the result list.
     /// </summary>
     /// <typeparam name="U">Output element type. Must be JSON-serializable.</typeparam>
-    /// <param name="fn">Synchronous transformation function.</param>
+    /// <param name="functionName">The name used in <see cref="Burst.Register{T,U}"/>.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<List<U>> Select<U>(string functionName, CancellationToken ct = default)
+        where U : notnull
+        => Burst.MapAsync<T, U>(_items, functionName, _opts, ct);
+
+    /// <summary>
+    /// Like <see cref="Select{U}(string, CancellationToken)"/>, but finds the registered
+    /// name from <paramref name="fn"/>, the function you passed to
+    /// <see cref="Burst.Register{T,U}"/>.
+    /// </summary>
+    /// <typeparam name="U">Output element type. Must be JSON-serializable.</typeparam>
+    /// <param name="fn">The registered function (same delegate or method group).</param>
     /// <param name="ct">Cancellation token.</param>
     public Task<List<U>> Select<U>(Func<T, U> fn, CancellationToken ct = default)
         where U : notnull
-        => Tacet.MapAsync(_items, x => Task.FromResult(fn(x)), _opts, ct);
+        => Burst.MapAsync(_items, fn, _opts, ct);
 
     /// <summary>
-    /// Applies async <paramref name="fn"/> to each element on ECS workers and returns
-    /// an awaitable task of the result list.
+    /// Same as <see cref="Select{U}(string, CancellationToken)"/>.
     /// </summary>
     /// <typeparam name="U">Output element type. Must be JSON-serializable.</typeparam>
-    /// <param name="fn">Async transformation function.</param>
+    /// <param name="functionName">The name used in <see cref="Burst.Register{T,U}"/>.</param>
     /// <param name="ct">Cancellation token.</param>
-    public Task<List<U>> SelectAsync<U>(Func<T, Task<U>> fn, CancellationToken ct = default)
+    public Task<List<U>> SelectAsync<U>(string functionName, CancellationToken ct = default)
         where U : notnull
-        => Tacet.MapAsync(_items, fn, _opts, ct);
+        => Select<U>(functionName, ct);
+
+    /// <summary>
+    /// Same as <see cref="Select{U}(Func{T, U}, CancellationToken)"/>.
+    /// </summary>
+    /// <typeparam name="U">Output element type. Must be JSON-serializable.</typeparam>
+    /// <param name="fn">The registered function (same delegate or method group).</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<List<U>> SelectAsync<U>(Func<T, U> fn, CancellationToken ct = default)
+        where U : notnull
+        => Select(fn, ct);
 }

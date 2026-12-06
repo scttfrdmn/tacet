@@ -1,9 +1,9 @@
 namespace Tacet;
 
 /// <summary>
-/// Options that control how <see cref="Tacet.Map{T,U}"/>,
-/// <see cref="Tacet.MapAsync{T,U}"/>, <see cref="Tacet.MapStreamAsync{T,U}"/>,
-/// and <see cref="Tacet.MapChannel{T,U}"/> distribute work.
+/// Options that control how the <see cref="Burst"/> map methods (<c>Map</c>,
+/// <c>MapAsync</c>, <c>MapTolerant</c>, <c>MapStreamAsync</c>, <c>MapChannel</c>)
+/// distribute work. Unset (null) properties fall back to <c>~/.burst/config.json</c>.
 /// </summary>
 public sealed class MapOptions
 {

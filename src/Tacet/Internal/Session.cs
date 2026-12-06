@@ -379,7 +379,7 @@ internal static class Session
             throw new TacetSetupException(
                 "discover VPC",
                 "no default VPC found in region",
-                "create a default VPC or specify subnet/security group IDs via MapOptions");
+                "create a default VPC in this region (aws ec2 create-default-vpc), or check the region in ~/.burst/config.json and MapOptions.Region");
         }
 
         // Find subnets in the default VPC
@@ -395,7 +395,7 @@ internal static class Session
         var subnets = subnetResp.Subnets.Select(s => s.SubnetId).ToList();
         if (subnets.Count == 0)
             throw new TacetSetupException("discover VPC subnets", "no default subnets found",
-                "ensure default VPC has subnets or specify subnet IDs");
+                "create default subnets in the default VPC (aws ec2 create-default-subnet --availability-zone <az>)");
 
         // Find the default security group
         var sgResp = await ec2.DescribeSecurityGroupsAsync(new DescribeSecurityGroupsRequest
