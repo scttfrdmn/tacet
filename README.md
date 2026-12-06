@@ -100,9 +100,9 @@ if (Burst.IsWorker)
     Environment.Exit(await Burst.RunWorkerAsync());
 ```
 
-### `Burst.Map<T, U>(items, name, opts?)`
+### `Burst.Map<T, U>(items, name, opts?, ct?)`
 
-Synchronous blocking map. Distributes `items` across workers and returns results in order.
+Synchronous blocking map. Distributes `items` across workers and returns results in order. Throws `TacetPartialException` if any item failed.
 
 ```csharp
 List<int> doubled = Burst.Map<int, int>(numbers, "double");
@@ -122,16 +122,16 @@ Like `Map` / `MapAsync`, but never throw `TacetPartialException`. They return on
 
 ### `Burst.MapStreamAsync<T, U>(items, name, opts?, ct?)`
 
-Returns `IAsyncEnumerable<U>`. Yields results as chunks complete; chunks can arrive out of order.
+Returns `IAsyncEnumerable<U>`. Yields results as chunks complete; chunks can arrive out of order. Failed items are not yielded: once every chunk is in, the stream throws `TacetPartialException` carrying every item's result or error, as `Map` does. Leaving the loop early (`break`, an exception, disposal) stops the workers that are still running and deletes the session's task files.
 
 ```csharp
 await foreach (var result in Burst.MapStreamAsync<int, int>(items, "square"))
     Console.WriteLine(result);
 ```
 
-### `Burst.MapChannel<T, U>(items, name, opts?)`
+### `Burst.MapChannel<T, U>(items, name, opts?, ct?)`
 
-Returns an unbounded `ChannelReader<U>`. Results are written to the channel as chunks complete. Useful for producer-consumer pipelines.
+Returns an unbounded `ChannelReader<U>`. Results are written to the channel as chunks complete. Useful for producer-consumer pipelines. If an item fails, or the run fails, the channel completes with that exception, so `ReadAllAsync` throws it after the last result.
 
 ```csharp
 var reader = Burst.MapChannel<int, int>(items, "square");
@@ -140,6 +140,33 @@ await foreach (var result in reader.ReadAllAsync())
 ```
 
 Every method above also has the `Func<T, U>` overload described in [Function names](#function-names).
+
+## What a run does
+
+1. Loads the config and checks `MaxCostUsd`, before any AWS call. Empty input returns at once, without reading the config.
+2. Reads the Fargate vCPU quota (`L-3032A538` on-demand, `L-36FBB829` Spot). Set `fargate_quota_vcpu` in the config to skip the lookup. If fewer workers fit than you asked for, it prints a warning and uses that many. If none fit, it throws `TacetQuotaException` before uploading anything. If the quota can't be read, it uses every requested worker.
+3. Splits the items into one chunk per worker, uploads them, registers a task definition and launches the workers. If a launch fails, the workers already running are stopped.
+4. Polls each chunk's status file. Every 15 seconds it asks ECS about the workers that haven't finished. A worker that stopped without finishing (out of memory, Spot interruption, a crash) fails its chunk with the ECS reason, e.g. `ECS task stopped: OutOfMemoryError: Container killed due to memory usage (exit 137)`, and every item in the chunk carries that error.
+5. Collects the results, marks the session `complete` in its manifest, deletes the task files and deregisters the task definition. The cleanup finishes before the call returns.
+
+If the run times out (`MapOptions.Timeout`) or is cancelled, it stops the workers still running, deregisters the task definition and marks the session `failed`, then throws `TacetTimeoutException` or `OperationCanceledException`. The task files stay in S3 so you can inspect them. There is no default timeout.
+
+Progress goes to standard output in the format every burst library uses:
+
+```
+🚀 Starting burst cluster with 4 workers
+💰 Estimated cost: ~$0.20/hour
+📊 Processing 1000 items with 4 workers
+📦 Created 4 chunks (avg 250 items per chunk)
+🚀 Submitting tasks...
+✓ Submitted 4 tasks
+⏳ Progress: 2/4 tasks (15.3s elapsed)
+⏳ Progress: 4/4 tasks (31.0s elapsed)
+✓ Completed in 31.2s
+💰 Actual cost: $0.00
+```
+
+Besides what `burst-core setup` needs, your AWS identity needs `s3:PutObject`, `s3:GetObject`, `s3:DeleteObject`, `ecs:RegisterTaskDefinition`, `ecs:DeregisterTaskDefinition`, `ecs:RunTask`, `ecs:DescribeTasks`, `ecs:StopTask`, `iam:PassRole` on the two burst roles, `ec2:DescribeVpcs`, `ec2:DescribeSubnets`, `ec2:DescribeSecurityGroups` and `servicequotas:GetServiceQuota`.
 
 ## LINQ Extensions
 
@@ -178,8 +205,9 @@ var r2 = await pool.MapAsync<int, int>(batch2, "process");
 | `MemoryGb` | `int?` | config | Memory per worker in GB |
 | `Backend` | `string?` | `"fargate"` | Compute backend |
 | `Spot` | `bool?` | config | Use Fargate Spot |
-| `MaxCostUsd` | `double?` | config | Max estimated cost; throws `TacetCostLimitException` |
-| `CostAlertUsd` | `double?` | config | Print warning if cost exceeds threshold |
+| `MaxCostUsd` | `double?` | config | Max estimated cost per hour; throws `TacetCostLimitException` before any AWS call |
+| `CostAlertUsd` | `double?` | config | Print a warning if the estimated cost per hour exceeds this |
+| `Timeout` | `TimeSpan?` | none | Stop the run and throw `TacetTimeoutException` after this long |
 | `Region` | `string?` | config | AWS region override |
 | `Arch` | `string` | `"amd64"` | Worker CPU arch: `"amd64"` or `"arm64"` |
 | `ImageUri` | `string?` | auto | ECR image URI override |
@@ -190,8 +218,8 @@ var r2 = await pool.MapAsync<int, int>(batch2, "process");
 |---|---|
 | `TacetPartialException` | Some tasks failed; `Results`/`Errors` carry per-item details |
 | `TacetCostLimitException` | Estimated cost exceeds `MaxCostUsd` |
-| `TacetQuotaException` | AWS quota prevents launching the requested workers (not thrown yet: #13) |
-| `TacetTimeoutException` | The session timed out (not thrown yet: #12; cancellation raises `OperationCanceledException`) |
+| `TacetQuotaException` | The Fargate vCPU quota fits no worker; `QuotaName`/`QuotaValue` say which quota |
+| `TacetTimeoutException` | `MapOptions.Timeout` elapsed; `Status` has the session's progress. Cancellation raises `OperationCanceledException` |
 | `TacetSetupException` | Config missing, AWS permission error, or function not registered or not resolvable |
 
 ## License
