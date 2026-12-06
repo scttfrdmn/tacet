@@ -7,6 +7,7 @@ namespace Tacet.Tests.Unit;
 /// <summary>
 /// Unit tests for <see cref="FunctionRegistry"/>: registration, invocation, and error paths.
 /// </summary>
+[Collection(GlobalStateCollection.Name)]
 public sealed class RegistryTests : IDisposable
 {
     // Each test gets a clean registry state
@@ -128,13 +129,13 @@ public sealed class RegistryTests : IDisposable
     }
 
     // -------------------------------------------------------------------------
-    // Public API — Tacet.Register
+    // Public API — Burst.Register
     // -------------------------------------------------------------------------
 
     [Fact]
-    public void TacetRegister_DelegatesToRegistry()
+    public void BurstRegister_DelegatesToRegistry()
     {
-        Tacet.Register("square", (int x) => x * x);
+        Burst.Register("square", (int x) => x * x);
         Assert.True(FunctionRegistry.IsRegistered("square"));
     }
 
@@ -177,10 +178,10 @@ public sealed class RegistryTests : IDisposable
     }
 
     [Fact]
-    public void MapTolerant_MethodExists_OnTacetClass()
+    public void MapTolerant_MethodExists_OnBurstClass()
     {
         // Verify MapTolerant and MapTolerantAsync exist by checking reflection
-        var methods = typeof(Tacet).GetMethods(
+        var methods = typeof(Burst).GetMethods(
             System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
         Assert.Contains(methods, m => m.Name == "MapTolerant");
         Assert.Contains(methods, m => m.Name == "MapTolerantAsync");

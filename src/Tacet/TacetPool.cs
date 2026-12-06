@@ -1,15 +1,17 @@
 namespace Tacet;
 
 /// <summary>
-/// A reusable burst pool that amortizes configuration loading across multiple
-/// <see cref="Map{T,U}"/> and <see cref="MapAsync{T,U}"/> calls.
+/// A set of default <see cref="MapOptions"/> shared by repeated map calls.
 ///
 /// Create a pool once with your shared options, then reuse it for every job:
 /// <code>
-/// var pool = new TacetPool(new MapOptions { Workers = 8, Cpu = 2 });
-/// var r1 = await pool.MapAsync(batch1, "process");
-/// var r2 = await pool.MapAsync(batch2, "process");
+/// using var pool = new TacetPool(new MapOptions { Workers = 8, Cpu = 2 });
+/// var r1 = await pool.MapAsync&lt;int, int&gt;(batch1, "process");
+/// var r2 = await pool.MapAsync&lt;int, int&gt;(batch2, "process", new MapOptions { Workers = 16 });
 /// </code>
+///
+/// <para>Each call still reads <c>~/.burst/config.json</c>; the pool only supplies
+/// option defaults.</para>
 /// </summary>
 public sealed class TacetPool : IDisposable
 {
@@ -21,7 +23,7 @@ public sealed class TacetPool : IDisposable
     /// </summary>
     /// <param name="opts">
     /// Options applied as defaults for all jobs run through this pool.
-    /// Per-call options passed to <see cref="Map{T,U}"/> or <see cref="MapAsync{T,U}"/> take precedence.
+    /// Non-null properties of the per-call options take precedence.
     /// </param>
     public TacetPool(MapOptions? opts = null)
     {
@@ -29,47 +31,86 @@ public sealed class TacetPool : IDisposable
     }
 
     /// <summary>
-    /// Distributes <paramref name="items"/> synchronously across ECS workers,
-    /// applying the pool's default options merged with <paramref name="callOpts"/>.
+    /// Runs the function registered as <paramref name="functionName"/> over
+    /// <paramref name="items"/>, blocking until done, with the pool's options merged
+    /// with <paramref name="callOpts"/>.
     /// </summary>
     /// <typeparam name="T">Input item type. Must be JSON-serializable.</typeparam>
     /// <typeparam name="U">Output result type. Must be JSON-serializable.</typeparam>
     /// <param name="items">The items to process.</param>
-    /// <param name="fn">The local function; must have been registered with <see cref="Tacet.Register{T,U}"/>.</param>
+    /// <param name="functionName">The name used in <see cref="Burst.Register{T,U}"/>.</param>
+    /// <param name="callOpts">Per-call option overrides.</param>
+    /// <returns>Results in the same order as <paramref name="items"/>.</returns>
+    public List<U> Map<T, U>(IEnumerable<T> items, string functionName, MapOptions? callOpts = null)
+        where T : notnull where U : notnull
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return Burst.Map<T, U>(items, functionName, Merge(callOpts));
+    }
+
+    /// <summary>
+    /// Like <see cref="Map{T,U}(IEnumerable{T}, string, MapOptions?)"/>, but finds the
+    /// registered name from <paramref name="fn"/>, the function you passed to
+    /// <see cref="Burst.Register{T,U}"/>.
+    /// </summary>
+    /// <param name="items">The items to process.</param>
+    /// <param name="fn">The registered function (same delegate or method group).</param>
     /// <param name="callOpts">Per-call option overrides.</param>
     /// <returns>Results in the same order as <paramref name="items"/>.</returns>
     public List<U> Map<T, U>(IEnumerable<T> items, Func<T, U> fn, MapOptions? callOpts = null)
         where T : notnull where U : notnull
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        return Tacet.Map(items, fn, Merge(callOpts));
+        return Burst.Map(items, fn, Merge(callOpts));
     }
 
     /// <summary>
-    /// Distributes <paramref name="items"/> asynchronously across ECS workers,
-    /// applying the pool's default options merged with <paramref name="callOpts"/>.
+    /// Runs the function registered as <paramref name="functionName"/> over
+    /// <paramref name="items"/>, with the pool's options merged with
+    /// <paramref name="callOpts"/>.
     /// </summary>
     /// <typeparam name="T">Input item type. Must be JSON-serializable.</typeparam>
     /// <typeparam name="U">Output result type. Must be JSON-serializable.</typeparam>
     /// <param name="items">The items to process.</param>
-    /// <param name="fn">The local function; must have been registered with <see cref="Tacet.Register{T,U}"/>.</param>
+    /// <param name="functionName">The name used in <see cref="Burst.Register{T,U}"/>.</param>
     /// <param name="callOpts">Per-call option overrides.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>Results in the same order as <paramref name="items"/>.</returns>
     public Task<List<U>> MapAsync<T, U>(
         IEnumerable<T> items,
-        Func<T, Task<U>> fn,
+        string functionName,
         MapOptions? callOpts = null,
         CancellationToken ct = default)
         where T : notnull where U : notnull
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        return Tacet.MapAsync(items, fn, Merge(callOpts), ct);
+        return Burst.MapAsync<T, U>(items, functionName, Merge(callOpts), ct);
     }
 
     /// <summary>
-    /// Releases resources held by this pool. Subsequent calls to <see cref="Map{T,U}"/>
-    /// or <see cref="MapAsync{T,U}"/> will throw <see cref="ObjectDisposedException"/>.
+    /// Like <see cref="MapAsync{T,U}(IEnumerable{T}, string, MapOptions?, CancellationToken)"/>,
+    /// but finds the registered name from <paramref name="fn"/>, the function you passed to
+    /// <see cref="Burst.Register{T,U}"/>.
+    /// </summary>
+    /// <param name="items">The items to process.</param>
+    /// <param name="fn">The registered function (same delegate or method group).</param>
+    /// <param name="callOpts">Per-call option overrides.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Results in the same order as <paramref name="items"/>.</returns>
+    public Task<List<U>> MapAsync<T, U>(
+        IEnumerable<T> items,
+        Func<T, U> fn,
+        MapOptions? callOpts = null,
+        CancellationToken ct = default)
+        where T : notnull where U : notnull
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return Burst.MapAsync(items, fn, Merge(callOpts), ct);
+    }
+
+    /// <summary>
+    /// Marks the pool disposed. It holds no AWS resources; later map calls throw
+    /// <see cref="ObjectDisposedException"/>.
     /// </summary>
     public void Dispose() => _disposed = true;
 
@@ -87,7 +128,7 @@ public sealed class TacetPool : IDisposable
             CostAlertUsd = callOpts.CostAlertUsd ?? _opts.CostAlertUsd,
             Region       = callOpts.Region       ?? _opts.Region,
             ImageUri     = callOpts.ImageUri     ?? _opts.ImageUri,
-            Arch         = callOpts.Arch ?? _opts.Arch,
+            Arch         = callOpts.Arch         ?? _opts.Arch,
         };
     }
 }

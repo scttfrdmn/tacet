@@ -70,8 +70,7 @@ public sealed class TacetCostLimitException : TacetException
 }
 
 /// <summary>
-/// Thrown when AWS quota prevents launching the requested number of workers.
-/// The job continues with a reduced worker count.
+/// AWS quota prevents launching the requested number of workers.
 /// </summary>
 public sealed class TacetQuotaException : TacetException
 {
@@ -107,7 +106,7 @@ public sealed class TacetTimeoutException : TacetException
     }
 }
 
-/// <summary>Result of a single item from <see cref="Tacet.MapTolerantAsync{T,U}"/>.</summary>
+/// <summary>Result of a single item from <c>Burst.MapTolerant</c> or <c>Burst.MapTolerantAsync</c>.</summary>
 /// <typeparam name="U">The result type on success.</typeparam>
 public readonly record struct TacetResult<U>(U? Value, string? Error)
 {

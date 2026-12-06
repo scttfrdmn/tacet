@@ -1,13 +1,24 @@
 # Tacet
 
-Cloud bursting for .NET 8 — distribute CPU-intensive work across AWS ECS/Fargate workers with a single method call.
+Cloud bursting for .NET 10 — distribute CPU-intensive work across AWS ECS/Fargate workers with a single method call.
 
-Tacet is part of the [burst family](https://github.com/scttfrdmn/burst-core): five-language cloud bursting libraries (Go, Python, TypeScript, Julia, C#) sharing a common AWS backend and wire protocol.
+Tacet is the .NET member of the [burst family](https://burst-core.dev/): cloud bursting libraries for several languages that share one AWS backend and wire protocol, set up by [burst-core](https://github.com/scttfrdmn/burst-core).
 
 ## Install
 
+Tacet targets `net10.0` and is not on NuGet yet, so build it from source. Either reference the project:
+
 ```bash
-dotnet add package Tacet
+git clone https://github.com/scttfrdmn/tacet.git
+dotnet add MyApp/MyApp.csproj reference tacet/src/Tacet/Tacet.csproj
+```
+
+or pack it into a local package source:
+
+```bash
+dotnet pack tacet/src/Tacet/Tacet.csproj -c Release -o ./local-packages
+dotnet nuget add source "$PWD/local-packages" --name tacet-local
+dotnet add MyApp/MyApp.csproj package Tacet --version 0.1.0
 ```
 
 ## Quickstart
@@ -15,33 +26,55 @@ dotnet add package Tacet
 ```csharp
 using Tacet;
 
-// 1. Register your function at startup (before IsWorker check)
-Tacet.Register("process", (MyInput input) => Process(input));
+// 1. Register your function at startup, in every process (before the IsWorker check)
+Burst.Register("process", (MyInput input) => Process(input));
 
-// 2. In main(), route worker invocations
-if (Tacet.IsWorker)
-    Environment.Exit(await Tacet.RunWorkerAsync());
+// 2. Route worker invocations
+if (Burst.IsWorker)
+    Environment.Exit(await Burst.RunWorkerAsync());
 
-// 3. Distribute work — results come back in original order
-var results = await Tacet.MapAsync(
+// 3. Distribute work by registered name — results come back in original order
+List<MyOutput> results = await Burst.MapAsync<MyInput, MyOutput>(
     items,
-    (MyInput x) => Task.FromResult(Process(x)),
+    "process",
     new MapOptions { Workers = 8 }
 );
 ```
 
+The entry points are static methods on `Burst`, in the `Tacet` namespace.
+
+## Function names
+
+Workers never receive a delegate. They run the function registered under a name, so every map method takes that name:
+
+```csharp
+Burst.Register("square", (int x) => x * x);
+List<int> squares = await Burst.MapAsync<int, int>(numbers, "square");
+```
+
+Each map method also has an overload that takes a `Func<T, U>` and finds the name it was registered under. Pass the same function you registered, either as the same delegate instance or as the same method group:
+
+```csharp
+static int Square(int x) => x * x;
+
+Burst.Register<int, int>("square", Square);
+List<int> squares = Burst.Map(numbers, Square);   // dispatches to "square"
+```
+
+A named method or local function registered under its own name (`Burst.Register("Square", ...)`) also resolves. A lambda that was not itself passed to `Register` can't be resolved, because its compiler-generated name matches no registration; the call throws `TacetSetupException` (step `resolve function`) before anything is uploaded. The function passed to a map method is never called locally.
+
 ## Configuration
 
-Create `~/.burst/config.json` (or set `BURST_CONFIG_PATH`):
+Run `burst-core setup` once per account and region; it writes `~/.burst/config.json`. Set `BURST_CONFIG_PATH` to read a different file.
 
 ```json
 {
   "region": "us-east-1",
-  "s3_bucket": "my-burst-bucket",
+  "s3_bucket": "burst-123456789012-us-east-1",
   "ecs_cluster": "burst-cluster",
-  "ecr_base_uri": "123456789.dkr.ecr.us-east-1.amazonaws.com",
-  "execution_role_arn": "arn:aws:iam::123456789:role/burst-execution",
-  "task_role_arn": "arn:aws:iam::123456789:role/burst-task",
+  "ecr_base_uri": "123456789012.dkr.ecr.us-east-1.amazonaws.com",
+  "execution_role_arn": "arn:aws:iam::123456789012:role/burst-execution-role",
+  "task_role_arn": "arn:aws:iam::123456789012:role/burst-task-role",
   "default_cpu": 1,
   "default_memory_gb": 2,
   "default_workers": 4
@@ -50,57 +83,63 @@ Create `~/.burst/config.json` (or set `BURST_CONFIG_PATH`):
 
 ## API Reference
 
-### `Tacet.Register<T, U>(name, fn)`
+### `Burst.Register<T, U>(name, fn)`
 
-Registers a function under `name`. Must be called before any `Map*` call. Both `T` and `U` must be JSON-serializable.
+Registers a function under `name`. Must be called before any `Map*` call and before the `IsWorker` check. Both `T` and `U` must be JSON-serializable. Workers call `fn` synchronously.
 
-### `Tacet.IsWorker`
+### `Burst.IsWorker`
 
-Returns `true` when the process is running inside an ECS worker container (`BURST_WORKER=1`). Check this at the start of `main()`.
+Returns `true` when the process is running inside an ECS worker container (`BURST_WORKER=1`). Check it right after your `Register` calls.
 
-### `Tacet.RunWorkerAsync()`
+### `Burst.RunWorkerAsync()`
 
 Executes the worker loop. Returns exit code `0` on success, `1` on failure. Pair with `IsWorker`:
 
 ```csharp
-if (Tacet.IsWorker)
-    Environment.Exit(await Tacet.RunWorkerAsync());
+if (Burst.IsWorker)
+    Environment.Exit(await Burst.RunWorkerAsync());
 ```
 
-### `Tacet.Map<T, U>(items, fn, opts?)`
+### `Burst.Map<T, U>(items, name, opts?)`
 
 Synchronous blocking map. Distributes `items` across workers and returns results in order.
 
 ```csharp
-var doubled = Tacet.Map(numbers, (int x) => x * 2);
+List<int> doubled = Burst.Map<int, int>(numbers, "double");
 ```
 
-### `Tacet.MapAsync<T, U>(items, fn, opts?, ct?)`
+### `Burst.MapAsync<T, U>(items, name, opts?, ct?)`
 
 Async map. Preferred over `Map` in async contexts.
 
 ```csharp
-var results = await Tacet.MapAsync(records, async (Record r) => await ProcessAsync(r));
+List<Output> results = await Burst.MapAsync<Record, Output>(records, "process");
 ```
 
-### `Tacet.MapStreamAsync<T, U>(items, fn, opts?, ct?)`
+### `Burst.MapTolerant<T, U>` / `Burst.MapTolerantAsync<T, U>`
 
-Returns `IAsyncEnumerable<U>`. Yields results as chunks complete — lower latency when you can start processing early results.
+Like `Map` / `MapAsync`, but never throw `TacetPartialException`. They return one `TacetResult<U>` per item, with either `Value` or `Error` set.
+
+### `Burst.MapStreamAsync<T, U>(items, name, opts?, ct?)`
+
+Returns `IAsyncEnumerable<U>`. Yields results as chunks complete; chunks can arrive out of order.
 
 ```csharp
-await foreach (var result in Tacet.MapStreamAsync(items, fn))
+await foreach (var result in Burst.MapStreamAsync<int, int>(items, "square"))
     Console.WriteLine(result);
 ```
 
-### `Tacet.MapChannel<T, U>(items, fn, opts?)`
+### `Burst.MapChannel<T, U>(items, name, opts?)`
 
-Returns `ChannelReader<U>`. Results are written to the channel as chunks complete. Useful for producer-consumer pipelines.
+Returns an unbounded `ChannelReader<U>`. Results are written to the channel as chunks complete. Useful for producer-consumer pipelines.
 
 ```csharp
-var reader = Tacet.MapChannel(items, fn);
+var reader = Burst.MapChannel<int, int>(items, "square");
 await foreach (var result in reader.ReadAllAsync())
     await sink.WriteAsync(result);
 ```
+
+Every method above also has the `Func<T, U>` overload described in [Function names](#function-names).
 
 ## LINQ Extensions
 
@@ -108,24 +147,26 @@ await foreach (var result in reader.ReadAllAsync())
 using Tacet;
 
 // SelectBurst — synchronous
-var results = myList.SelectBurst((int x) => x * 2);
+List<int> results = myList.SelectBurst<int, int>("double");
 
 // SelectBurstAsync — async
-var results = await myList.SelectBurstAsync(async (int x) => await ComputeAsync(x));
+List<int> results = await myList.SelectBurstAsync<int, int>("compute");
 
 // AsParallelBurst — fluent builder
-var results = await myList
+List<MyResult> results = await myList
     .AsParallelBurst(new MapOptions { Workers = 16 })
-    .Select((MyItem x) => Transform(x));
+    .Select<MyResult>("transform");
 ```
 
 ## Pool — Reuse Options Across Jobs
 
+`TacetPool` holds default `MapOptions`; per-call options override them property by property.
+
 ```csharp
 using var pool = new TacetPool(new MapOptions { Workers = 8, Cpu = 2, Spot = true });
 
-var r1 = await pool.MapAsync(batch1, fn);
-var r2 = await pool.MapAsync(batch2, fn);
+var r1 = await pool.MapAsync<int, int>(batch1, "process");
+var r2 = await pool.MapAsync<int, int>(batch2, "process");
 ```
 
 ## MapOptions
@@ -149,9 +190,9 @@ var r2 = await pool.MapAsync(batch2, fn);
 |---|---|
 | `TacetPartialException` | Some tasks failed; `Results`/`Errors` carry per-item details |
 | `TacetCostLimitException` | Estimated cost exceeds `MaxCostUsd` |
-| `TacetQuotaException` | AWS quota forced a worker reduction |
-| `TacetTimeoutException` | Context cancelled/timed out |
-| `TacetSetupException` | Config missing, AWS permission error, or function not registered |
+| `TacetQuotaException` | AWS quota prevents launching the requested workers (not thrown yet: #13) |
+| `TacetTimeoutException` | The session timed out (not thrown yet: #12; cancellation raises `OperationCanceledException`) |
+| `TacetSetupException` | Config missing, AWS permission error, or function not registered or not resolvable |
 
 ## License
 
