@@ -41,3 +41,6 @@ Thumbs.db
 
 # Publish output
 publish/
+
+# MkDocs build output
+site/

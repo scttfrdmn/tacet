@@ -1,5 +1,7 @@
 # Tacet
 
+[![Docs](https://img.shields.io/badge/docs-burst--core.dev-blue)](https://burst-core.dev/tacet/)
+
 Cloud bursting for .NET 8 — distribute CPU-intensive work across AWS ECS/Fargate workers with a single method call.
 
 Tacet is part of the [burst family](https://github.com/scttfrdmn/burst-core): five-language cloud bursting libraries (Go, Python, TypeScript, Julia, C#) sharing a common AWS backend and wire protocol.
