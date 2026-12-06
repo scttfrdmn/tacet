@@ -8,7 +8,7 @@ public static class TacetLinqExtensions
     /// <summary>
     /// Runs the function registered as <paramref name="functionName"/> over the source
     /// sequence on ECS workers, blocking until done.
-    /// Equivalent to <see cref="Burst.Map{T,U}(IEnumerable{T}, string, MapOptions?)"/>.
+    /// Equivalent to <see cref="Burst.Map{T,U}(IEnumerable{T}, string, MapOptions?, CancellationToken)"/>.
     ///
     /// <para>Usage:</para>
     /// <code>

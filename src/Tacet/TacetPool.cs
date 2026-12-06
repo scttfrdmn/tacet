@@ -129,6 +129,7 @@ public sealed class TacetPool : IDisposable
             Region       = callOpts.Region       ?? _opts.Region,
             ImageUri     = callOpts.ImageUri     ?? _opts.ImageUri,
             Arch         = callOpts.Arch         ?? _opts.Arch,
+            Timeout      = callOpts.Timeout      ?? _opts.Timeout,
         };
     }
 }

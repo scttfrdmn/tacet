@@ -90,32 +90,39 @@ public static class Burst
     /// <param name="items">Items to process.</param>
     /// <param name="functionName">The name used in <see cref="Register{T,U}"/>.</param>
     /// <param name="opts">Optional burst configuration overrides.</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <returns>Results in original item order.</returns>
-    /// <exception cref="TacetPartialException">Some items failed.</exception>
+    /// <exception cref="TacetPartialException">Some items failed, including when a worker died. Thrown after cleanup.</exception>
     /// <exception cref="TacetCostLimitException">Estimated cost exceeds <see cref="MapOptions.MaxCostUsd"/>.</exception>
+    /// <exception cref="TacetQuotaException">The Fargate vCPU quota fits no worker.</exception>
+    /// <exception cref="TacetTimeoutException"><see cref="MapOptions.Timeout"/> expired; the unfinished tasks were stopped.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled; the unfinished tasks were stopped.</exception>
     /// <exception cref="TacetSetupException">No function registered under the name, or an AWS setup or config error.</exception>
-    public static List<U> Map<T, U>(IEnumerable<T> items, string functionName, MapOptions? opts = null)
+    public static List<U> Map<T, U>(
+        IEnumerable<T> items, string functionName, MapOptions? opts = null, CancellationToken ct = default)
         where T : notnull where U : notnull
     {
         var name = FunctionRegistry.RequireRegistered(functionName, "Burst.Map");
-        return Session.RunAsync<T, U>(items, name, opts, CancellationToken.None).GetAwaiter().GetResult();
+        return Session.RunAsync<T, U>(items, name, opts, ct).GetAwaiter().GetResult();
     }
 
     /// <summary>
-    /// Like <see cref="Map{T,U}(IEnumerable{T}, string, MapOptions?)"/>, but finds the
+    /// Like <see cref="Map{T,U}(IEnumerable{T}, string, MapOptions?, CancellationToken)"/>, but finds the
     /// registered name from <paramref name="fn"/>, the function you passed to
     /// <see cref="Register{T,U}"/>. <paramref name="fn"/> is not called locally.
     /// </summary>
     /// <param name="items">Items to process.</param>
     /// <param name="fn">The registered function (same delegate or method group).</param>
     /// <param name="opts">Optional burst configuration overrides.</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <returns>Results in original item order.</returns>
     /// <exception cref="TacetSetupException"><paramref name="fn"/> can't be resolved to a registered name.</exception>
-    public static List<U> Map<T, U>(IEnumerable<T> items, Func<T, U> fn, MapOptions? opts = null)
+    public static List<U> Map<T, U>(
+        IEnumerable<T> items, Func<T, U> fn, MapOptions? opts = null, CancellationToken ct = default)
         where T : notnull where U : notnull
     {
         var name = FunctionRegistry.ResolveName(fn, "Burst.Map");
-        return Session.RunAsync<T, U>(items, name, opts, CancellationToken.None).GetAwaiter().GetResult();
+        return Session.RunAsync<T, U>(items, name, opts, ct).GetAwaiter().GetResult();
     }
 
     // -------------------------------------------------------------------------
@@ -134,8 +141,11 @@ public static class Burst
     /// <param name="opts">Optional burst configuration overrides.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>Results in original item order.</returns>
-    /// <exception cref="TacetPartialException">Some items failed.</exception>
+    /// <exception cref="TacetPartialException">Some items failed, including when a worker died. Thrown after cleanup.</exception>
     /// <exception cref="TacetCostLimitException">Estimated cost exceeds <see cref="MapOptions.MaxCostUsd"/>.</exception>
+    /// <exception cref="TacetQuotaException">The Fargate vCPU quota fits no worker.</exception>
+    /// <exception cref="TacetTimeoutException"><see cref="MapOptions.Timeout"/> expired; the unfinished tasks were stopped.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled; the unfinished tasks were stopped.</exception>
     /// <exception cref="TacetSetupException">No function registered under the name, or an AWS setup or config error.</exception>
     public static async Task<List<U>> MapAsync<T, U>(
         IEnumerable<T> items,
@@ -188,6 +198,8 @@ public static class Burst
     /// <param name="ct">Cancellation token.</param>
     /// <returns>Ordered list of per-item results.</returns>
     /// <exception cref="TacetCostLimitException">Estimated cost exceeds <see cref="MapOptions.MaxCostUsd"/>.</exception>
+    /// <exception cref="TacetQuotaException">The Fargate vCPU quota fits no worker.</exception>
+    /// <exception cref="TacetTimeoutException"><see cref="MapOptions.Timeout"/> expired; the unfinished tasks were stopped.</exception>
     /// <exception cref="TacetSetupException">No function registered under the name, or an AWS setup or config error.</exception>
     public static async Task<List<TacetResult<U>>> MapTolerantAsync<T, U>(
         IEnumerable<T> items,
@@ -234,37 +246,41 @@ public static class Burst
     /// <param name="items">Items to process.</param>
     /// <param name="functionName">The name used in <see cref="Register{T,U}"/>.</param>
     /// <param name="opts">Optional burst configuration overrides.</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <returns>Ordered list of per-item results.</returns>
     public static List<TacetResult<U>> MapTolerant<T, U>(
         IEnumerable<T> items,
         string functionName,
-        MapOptions? opts = null)
+        MapOptions? opts = null,
+        CancellationToken ct = default)
         where T : notnull
         where U : notnull
     {
         var name = FunctionRegistry.RequireRegistered(functionName, "Burst.MapTolerant");
-        return Session.RunTolerantAsync<T, U>(items, name, opts, CancellationToken.None).GetAwaiter().GetResult();
+        return Session.RunTolerantAsync<T, U>(items, name, opts, ct).GetAwaiter().GetResult();
     }
 
     /// <summary>
-    /// Like <see cref="MapTolerant{T,U}(IEnumerable{T}, string, MapOptions?)"/>, but finds
+    /// Like <see cref="MapTolerant{T,U}(IEnumerable{T}, string, MapOptions?, CancellationToken)"/>, but finds
     /// the registered name from <paramref name="fn"/>, the function you passed to
     /// <see cref="Register{T,U}"/>. <paramref name="fn"/> is not called locally.
     /// </summary>
     /// <param name="items">Items to process.</param>
     /// <param name="fn">The registered function (same delegate or method group).</param>
     /// <param name="opts">Optional burst configuration overrides.</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <returns>Ordered list of per-item results.</returns>
     /// <exception cref="TacetSetupException"><paramref name="fn"/> can't be resolved to a registered name.</exception>
     public static List<TacetResult<U>> MapTolerant<T, U>(
         IEnumerable<T> items,
         Func<T, U> fn,
-        MapOptions? opts = null)
+        MapOptions? opts = null,
+        CancellationToken ct = default)
         where T : notnull
         where U : notnull
     {
         var name = FunctionRegistry.ResolveName(fn, "Burst.MapTolerant");
-        return Session.RunTolerantAsync<T, U>(items, name, opts, CancellationToken.None).GetAwaiter().GetResult();
+        return Session.RunTolerantAsync<T, U>(items, name, opts, ct).GetAwaiter().GetResult();
     }
 
     // -------------------------------------------------------------------------
@@ -277,7 +293,11 @@ public static class Burst
     /// complete, rather than waiting for all chunks to finish.
     ///
     /// <para>Results within a chunk are emitted in order, but chunks themselves
-    /// may arrive out of order.</para>
+    /// may arrive out of order. Failed items are not yielded: after the last chunk, the
+    /// sequence throws <see cref="TacetPartialException"/> with every item's result and
+    /// error in input order. The same cost checks, quota, timeout and liveness checks
+    /// apply as for <c>MapAsync</c>. If you stop enumerating early, the unfinished ECS
+    /// tasks are stopped and the session's files are deleted.</para>
     /// </summary>
     /// <typeparam name="T">Input item type. Must be JSON-serializable.</typeparam>
     /// <typeparam name="U">Output result type. Must be JSON-serializable.</typeparam>
@@ -328,50 +348,55 @@ public static class Burst
     /// that produces results as chunks complete.
     ///
     /// <para>The channel is unbounded. It is completed when all chunks finish, or
-    /// completed with the exception if the run fails.</para>
+    /// completed with the exception if the run fails, including the
+    /// <see cref="TacetPartialException"/> that reports failed items after the last chunk.</para>
     /// </summary>
     /// <typeparam name="T">Input item type. Must be JSON-serializable.</typeparam>
     /// <typeparam name="U">Output result type. Must be JSON-serializable.</typeparam>
     /// <param name="items">Items to process.</param>
     /// <param name="functionName">The name used in <see cref="Register{T,U}"/>.</param>
     /// <param name="opts">Optional burst configuration overrides.</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <returns>A channel reader that yields results as workers complete.</returns>
     /// <exception cref="TacetSetupException">No function registered under the name. Thrown by this call.</exception>
     public static ChannelReader<U> MapChannel<T, U>(
         IEnumerable<T> items,
         string functionName,
-        MapOptions? opts = null)
+        MapOptions? opts = null,
+        CancellationToken ct = default)
         where T : notnull where U : notnull
     {
         var name = FunctionRegistry.RequireRegistered(functionName, "Burst.MapChannel");
-        return ToChannel(Session.StreamAsync<T, U>(items, name, opts, CancellationToken.None));
+        return ToChannel(Session.StreamAsync<T, U>(items, name, opts, ct), ct);
     }
 
     /// <summary>
-    /// Like <see cref="MapChannel{T,U}(IEnumerable{T}, string, MapOptions?)"/>, but finds
+    /// Like <see cref="MapChannel{T,U}(IEnumerable{T}, string, MapOptions?, CancellationToken)"/>, but finds
     /// the registered name from <paramref name="fn"/>, the function you passed to
     /// <see cref="Register{T,U}"/>. <paramref name="fn"/> is not called locally.
     /// </summary>
     /// <param name="items">Items to process.</param>
     /// <param name="fn">The registered function (same delegate or method group).</param>
     /// <param name="opts">Optional burst configuration overrides.</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <returns>A channel reader that yields results as workers complete.</returns>
     /// <exception cref="TacetSetupException"><paramref name="fn"/> can't be resolved to a registered name. Thrown by this call.</exception>
     public static ChannelReader<U> MapChannel<T, U>(
         IEnumerable<T> items,
         Func<T, U> fn,
-        MapOptions? opts = null)
+        MapOptions? opts = null,
+        CancellationToken ct = default)
         where T : notnull where U : notnull
     {
         var name = FunctionRegistry.ResolveName(fn, "Burst.MapChannel");
-        return ToChannel(Session.StreamAsync<T, U>(items, name, opts, CancellationToken.None));
+        return ToChannel(Session.StreamAsync<T, U>(items, name, opts, ct), ct);
     }
 
     // -------------------------------------------------------------------------
     // Internal helpers
     // -------------------------------------------------------------------------
 
-    private static ChannelReader<U> ToChannel<U>(IAsyncEnumerable<U> stream)
+    internal static ChannelReader<U> ToChannel<U>(IAsyncEnumerable<U> stream, CancellationToken ct)
     {
         var channel = Channel.CreateUnbounded<U>(new UnboundedChannelOptions
         {
@@ -383,8 +408,8 @@ public static class Burst
         {
             try
             {
-                await foreach (var result in stream.ConfigureAwait(false))
-                    await channel.Writer.WriteAsync(result).ConfigureAwait(false);
+                await foreach (var result in stream.WithCancellation(ct).ConfigureAwait(false))
+                    await channel.Writer.WriteAsync(result, ct).ConfigureAwait(false);
                 channel.Writer.Complete();
             }
             catch (Exception ex)

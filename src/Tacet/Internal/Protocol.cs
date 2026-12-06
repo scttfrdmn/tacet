@@ -33,6 +33,8 @@ internal sealed record Manifest(
     [property: JsonPropertyName("cost_actual")] double CostActual,
     [property: JsonPropertyName("cost_estimate_per_hour")] double CostEstimatePerHour,
     [property: JsonPropertyName("created_at")] string CreatedAt,
+    [property: JsonPropertyName("updated_at")] string UpdatedAt,
+    [property: JsonPropertyName("elapsed_seconds")] double ElapsedSeconds,
     [property: JsonPropertyName("chunk_count")] int ChunkCount,
     [property: JsonPropertyName("task_count")] int TaskCount,
     [property: JsonPropertyName("workers_requested")] int WorkersRequested,
@@ -53,6 +55,9 @@ internal static class Protocol
 {
     internal const string LibraryVersion = "0.1.0";
     internal const string Language = "csharp";
+
+    /// <summary>Name of the worker container in the task definition (as in aji).</summary>
+    internal const string ContainerName = "worker";
 
     internal static readonly JsonSerializerOptions JsonOpts = new()
     {
@@ -82,6 +87,20 @@ internal static class Protocol
     /// <summary>Returns the S3 key for a task error file.</summary>
     internal static string ErrorKey(string sessionId, int index) =>
         $"sessions/{sessionId}/tasks/task-{index:0000}.error";
+
+    /// <summary>The task, result, status and error keys of every task in a session.</summary>
+    internal static List<string> TaskFileKeys(string sessionId, int taskCount)
+    {
+        var keys = new List<string>(taskCount * 4);
+        for (int i = 0; i < taskCount; i++)
+        {
+            keys.Add(TaskKey(sessionId, i));
+            keys.Add(ResultKey(sessionId, i));
+            keys.Add(StatusKey(sessionId, i));
+            keys.Add(ErrorKey(sessionId, i));
+        }
+        return keys;
+    }
 
     // -------------------------------------------------------------------------
     // Task ID helpers
@@ -120,4 +139,8 @@ internal static class Protocol
         const double memPricePerGbHr = 0.004445;
         return workers * (cpu * cpuPricePerVcpuHr + memoryGb * memPricePerGbHr);
     }
+
+    /// <summary>Estimated cost in USD of <paramref name="workers"/> workers running for <paramref name="hours"/>.</summary>
+    internal static double EstimateCost(int cpu, int memoryGb, int workers, double hours) =>
+        EstimateCostPerHour(cpu, memoryGb, workers) * hours;
 }
